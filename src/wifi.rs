@@ -10,16 +10,16 @@ use std::error::Error;
 use std::fmt;
 use std::ptr::{null, null_mut};
 
-use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
+    DOT11_BSS_TYPE, DOT11_SSID, WLAN_AVAILABLE_NETWORK_LIST, WLAN_CONNECTION_ATTRIBUTES,
+    WLAN_CONNECTION_MODE, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST, WLAN_OPCODE_VALUE_TYPE,
+    WLAN_PROFILE_INFO_LIST, WlanCloseHandle, WlanDisconnect, WlanEnumInterfaces, WlanFreeMemory,
+    WlanGetAvailableNetworkList, WlanGetProfileList, WlanOpenHandle, WlanQueryInterface,
     dot11_BSS_type_infrastructure, wlan_connection_mode_profile, wlan_interface_state_connected,
-    wlan_intf_opcode_current_connection, DOT11_BSS_TYPE, DOT11_SSID, WLAN_AVAILABLE_NETWORK_LIST,
-    WLAN_CONNECTION_ATTRIBUTES, WLAN_CONNECTION_MODE, WLAN_INTERFACE_INFO,
-    WLAN_INTERFACE_INFO_LIST, WLAN_OPCODE_VALUE_TYPE, WLAN_PROFILE_INFO_LIST, WlanCloseHandle,
-    WlanDisconnect, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList,
-    WlanGetProfileList, WlanOpenHandle, WlanQueryInterface,
+    wlan_intf_opcode_current_connection,
 };
+use windows::core::{GUID, PCWSTR};
 
 // ===== windows 0.101 兼容层 =====
 // WlanConnect 与 WLAN_CONNECTION_PARAMETERS 被 Win32_NetworkManagement_Ndis feature
@@ -78,7 +78,11 @@ impl fmt::Display for WifiNetwork {
         } else {
             "开放"
         };
-        write!(f, "{:<32} 信号 {:>3}%  [{security}]", self.ssid, self.signal_quality)?;
+        write!(
+            f,
+            "{:<32} 信号 {:>3}%  [{security}]",
+            self.ssid, self.signal_quality
+        )?;
         if self.has_profile {
             write!(f, "  ★已保存")?;
         }
@@ -117,7 +121,9 @@ pub fn list_networks() -> Result<ScanOutcome, Box<dyn Error>> {
 
     let result = unsafe { scan_all_interfaces(handle) };
 
-    unsafe { let _ = WlanCloseHandle(handle, None); }
+    unsafe {
+        let _ = WlanCloseHandle(handle, None);
+    }
     result
 }
 
@@ -180,7 +186,9 @@ pub fn connect(ssid: &str) -> Result<(), Box<dyn Error>> {
 
     let result = unsafe { connect_on_interfaces(handle, ssid) };
 
-    unsafe { let _ = WlanCloseHandle(handle, None); }
+    unsafe {
+        let _ = WlanCloseHandle(handle, None);
+    }
     result
 }
 
@@ -234,7 +242,9 @@ pub fn disconnect() -> Result<(), Box<dyn Error>> {
 
     let result = unsafe { disconnect_on_interfaces(handle) };
 
-    unsafe { let _ = WlanCloseHandle(handle, None); }
+    unsafe {
+        let _ = WlanCloseHandle(handle, None);
+    }
     result
 }
 
@@ -261,7 +271,9 @@ pub fn current_connection() -> Result<CurrentConnection, Box<dyn Error>> {
 
     let result = unsafe { query_all_interfaces(handle) };
 
-    unsafe { let _ = WlanCloseHandle(handle, None); }
+    unsafe {
+        let _ = WlanCloseHandle(handle, None);
+    }
     result
 }
 
@@ -367,9 +379,8 @@ unsafe fn enum_interfaces(handle: HANDLE) -> Result<Vec<WLAN_INTERFACE_INFO>, Bo
 
         let count = (*if_list).dwNumberOfItems as usize;
         let ptr = (*if_list).InterfaceInfo.as_ptr();
-        let interfaces: Vec<WLAN_INTERFACE_INFO> = (0..count)
-            .map(|i| std::ptr::read(ptr.add(i)))
-            .collect();
+        let interfaces: Vec<WLAN_INTERFACE_INFO> =
+            (0..count).map(|i| std::ptr::read(ptr.add(i))).collect();
 
         WlanFreeMemory(if_list.cast());
         Ok(interfaces)
@@ -487,8 +498,7 @@ mod tests {
     fn test_display_basic_format() {
         // 加密 + 已保存：信号宽度右对齐 3 位，SSID 列固定 32 字符宽
         let net = make_network("HomeWiFi_5G", 88, true, true, true);
-        let expected =
-            "HomeWiFi_5G".to_string() + &" ".repeat(21) + " 信号  88%  [加密]  ★已保存";
+        let expected = "HomeWiFi_5G".to_string() + &" ".repeat(21) + " 信号  88%  [加密]  ★已保存";
         assert_eq!(net.to_string(), expected);
     }
 

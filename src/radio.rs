@@ -134,8 +134,8 @@ fn get_radio_state(kind: RadioKind) -> Result<bool, Box<dyn Error>> {
 
 /// 切换指定类型无线电的开关，返回切换后实际状态
 fn set_radio_state(kind: RadioKind, enabled: bool) -> Result<bool, Box<dyn Error>> {
-    let radio = find_radio(kind)?
-        .ok_or_else(|| format!("本机未检测到 {} 无线电设备", kind_name(kind)))?;
+    let radio =
+        find_radio(kind)?.ok_or_else(|| format!("本机未检测到 {} 无线电设备", kind_name(kind)))?;
 
     // 发起切换并阻塞等待结果，检查系统是否放行（可能被组策略 / 用户权限拒绝）
     let status = radio.SetStateAsync(bool_to_state(enabled))?.join()?;
