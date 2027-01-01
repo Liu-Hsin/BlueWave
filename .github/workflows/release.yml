@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 依赖缓存
+        uses: Swatinem/rust-cache@v2
+
+      - name: 发布构建
+        run: cargo build --release --locked
+
+      - name: 创建 GitHub Release 并附上产物
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/bluewave.exe
+          generate_release_notes: true
