@@ -5,8 +5,11 @@
 //!   bluewave connect <ssid>     连接指定热点（需系统已保存配置）
 //!   bluewave disconnect         断开当前 WiFi 连接
 //!   bluewave status             查看当前连接状态
-//!   bluewave wifi on|off        开/关 WiFi 无线电（待 radio 模块集成）
+//!   bluewave wifi on|off        开/关 WiFi 无线电
+//!   bluewave wifi state         查看 WiFi 无线电状态（只读）
+//!   bluewave radios             列出本机所有无线电（只读）
 
+mod radio;
 mod wifi;
 
 use wifi::{ConnectionState, ScanOutcome};
@@ -21,6 +24,7 @@ fn main() {
         Some("disconnect") => cmd_disconnect(),
         Some("status") => cmd_status(),
         Some("wifi") => cmd_wifi(args.get(1).map(String::as_str)),
+        Some("radios") => cmd_radios(),
         Some(other) => {
             eprintln!("未知子命令：{other}\n");
             print_usage();
@@ -40,6 +44,8 @@ fn print_usage() {
     println!("  disconnect           断开当前 WiFi 连接");
     println!("  status               查看当前连接状态");
     println!("  wifi on|off          开/关 WiFi 无线电");
+    println!("  wifi state           查看 WiFi 无线电状态");
+    println!("  radios               列出本机所有无线电");
 }
 
 /// scan 子命令：与里程碑 1 的行为一致
@@ -123,11 +129,19 @@ fn cmd_status() -> i32 {
                     println!("  配置：{}", status.profile);
                 }
                 ConnectionState::Disconnected => {
-                    println!("未连接任何 WiFi 网络（网卡：{}）。", status.interface_description);
+                    println!(
+                        "未连接任何 WiFi 网络（网卡：{}）。",
+                        status.interface_description
+                    );
                 }
                 ConnectionState::Unknown => {
-                    println!("无法确认连接状态（网卡：{}）。", status.interface_description);
-                    println!("可能原因：定位权限或管理员权限受限，参考 `netsh wlan show interfaces`。");
+                    println!(
+                        "无法确认连接状态（网卡：{}）。",
+                        status.interface_description
+                    );
+                    println!(
+                        "可能原因：定位权限或管理员权限受限，参考 `netsh wlan show interfaces`。"
+                    );
                 }
             }
             0
@@ -135,16 +149,75 @@ fn cmd_status() -> i32 {
     }
 }
 
-/// wifi 子命令（on|off 占位，待 radio 模块集成）
+/// wifi 子命令：on / off 切换无线电，state 查看状态（只读）
 fn cmd_wifi(action: Option<&str>) -> i32 {
     match action {
-        Some("on") | Some("off") => {
-            println!("“wifi {}”：待 radio 模块集成，敬请期待。", action.unwrap());
+        Some("on") => toggle_wifi(true),
+        Some("off") => toggle_wifi(false),
+        Some("state") => show_wifi_state(),
+        _ => {
+            eprintln!("用法：bluewave wifi on|off|state");
+            2
+        }
+    }
+}
+
+/// 开/关 WiFi 无线电，并回读实际状态确认
+fn toggle_wifi(enable: bool) -> i32 {
+    let action = if enable { "开启" } else { "关闭" };
+    match radio::set_wifi_state(enable) {
+        Err(e) => {
+            eprintln!("WiFi {action}失败：{e}");
+            1
+        }
+        Ok(actual) => {
+            if actual == enable {
+                println!("WiFi 已{action}。");
+            } else {
+                println!(
+                    "WiFi {action}请求已发出，但系统回读状态不符，请用 `bluewave wifi state` 复核。"
+                );
+            }
             0
         }
-        _ => {
-            eprintln!("用法：bluewave wifi on|off");
-            2
+    }
+}
+
+/// 查看 WiFi 无线电当前状态（只读）
+fn show_wifi_state() -> i32 {
+    match radio::get_wifi_state() {
+        Err(e) => {
+            eprintln!("状态查询失败：{e}");
+            1
+        }
+        Ok(true) => {
+            println!("WiFi 无线电：开启");
+            0
+        }
+        Ok(false) => {
+            println!("WiFi 无线电：关闭");
+            0
+        }
+    }
+}
+
+/// radios 子命令：列出本机所有无线电（只读）
+fn cmd_radios() -> i32 {
+    match radio::list_radios() {
+        Err(e) => {
+            eprintln!("枚举失败：{e}");
+            1
+        }
+        Ok(radios) if radios.is_empty() => {
+            println!("未检测到任何无线电设备。");
+            0
+        }
+        Ok(radios) => {
+            println!("本机共 {} 个无线电设备：", radios.len());
+            for (i, r) in radios.iter().enumerate() {
+                println!("{:>2}. {r}", i + 1);
+            }
+            0
         }
     }
 }
