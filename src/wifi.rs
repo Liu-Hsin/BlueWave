@@ -1,6 +1,6 @@
 //! WiFi 模块 —— 基于 Windows Native WiFi API（wlanapi）
 //!
-//! 功能：扫描热点、连接已保存配置的热点。
+//! 功能：扫描热点、连接已保存配置的热点、断开连接、查询当前连接状态。
 //!
 //! TODO（后续里程碑）：
 //!   - 输入密码连接未保存的热点（wlan_connection_mode_discovery_secure）
@@ -13,10 +13,12 @@ use std::ptr::{null, null_mut};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
-    dot11_BSS_type_infrastructure, wlan_connection_mode_profile, DOT11_BSS_TYPE, DOT11_SSID,
-    WLAN_AVAILABLE_NETWORK_LIST, WLAN_CONNECTION_MODE, WLAN_INTERFACE_INFO,
-    WLAN_INTERFACE_INFO_LIST, WLAN_PROFILE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces,
-    WlanFreeMemory, WlanGetAvailableNetworkList, WlanGetProfileList, WlanOpenHandle,
+    dot11_BSS_type_infrastructure, wlan_connection_mode_profile, wlan_interface_state_connected,
+    wlan_intf_opcode_current_connection, DOT11_BSS_TYPE, DOT11_SSID, WLAN_AVAILABLE_NETWORK_LIST,
+    WLAN_CONNECTION_ATTRIBUTES, WLAN_CONNECTION_MODE, WLAN_INTERFACE_INFO,
+    WLAN_INTERFACE_INFO_LIST, WLAN_OPCODE_VALUE_TYPE, WLAN_PROFILE_INFO_LIST, WlanCloseHandle,
+    WlanDisconnect, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList,
+    WlanGetProfileList, WlanOpenHandle, WlanQueryInterface,
 };
 
 // ===== windows 0.101 兼容层 =====
@@ -85,6 +87,28 @@ impl fmt::Display for WifiNetwork {
         }
         Ok(())
     }
+}
+
+/// 连接状态（三态：查询受权限限制时无法给出确定结论）
+pub enum ConnectionState {
+    /// 已连接
+    Connected,
+    /// 未连接
+    Disconnected,
+    /// 无法确认（定位/管理员权限受限，或适配器查询失败）
+    Unknown,
+}
+
+/// 当前连接状态查询结果
+pub struct CurrentConnection {
+    /// 无线网卡描述
+    pub interface_description: String,
+    /// 连接状态
+    pub state: ConnectionState,
+    /// 已连接网络的 SSID（未连接时为空）
+    pub ssid: String,
+    /// 使用的配置文件名（未连接时为空）
+    pub profile: String,
 }
 
 /// 扫描所有无线网卡可见的热点
@@ -266,6 +290,123 @@ unsafe fn connect_on_interfaces(handle: HANDLE, ssid: &str) -> Result<(), Box<dy
              请先在 Windows 系统设置中连接一次以保存配置。"
         )
         .into())
+    }
+}
+
+/// 断开当前已连接的无线网络
+pub fn disconnect() -> Result<(), Box<dyn Error>> {
+    let handle = open_handle()?;
+
+    let result = unsafe { disconnect_on_interfaces(handle) };
+
+    unsafe { let _ = WlanCloseHandle(handle, None); }
+    result
+}
+
+unsafe fn disconnect_on_interfaces(handle: HANDLE) -> Result<(), Box<dyn Error>> {
+    unsafe {
+        let interfaces = enum_interfaces(handle)?;
+        for info in &interfaces {
+            let status = query_connection(handle, &info.InterfaceGuid)?;
+            if let Some((ConnectionState::Connected, _, _)) = status {
+                let code = WlanDisconnect(handle, &info.InterfaceGuid, None);
+                if code != ERROR_SUCCESS.0 {
+                    return Err(format!("断开连接失败（WlanDisconnect 错误码 {code}）").into());
+                }
+                return Ok(());
+            }
+        }
+        Err("当前没有正在连接的无线网络".into())
+    }
+}
+
+/// 查询当前连接状态：优先返回已连接的网卡，否则返回第一块网卡（未连接）的状态
+pub fn current_connection() -> Result<CurrentConnection, Box<dyn Error>> {
+    let handle = open_handle()?;
+
+    let result = unsafe { query_all_interfaces(handle) };
+
+    unsafe { let _ = WlanCloseHandle(handle, None); }
+    result
+}
+
+unsafe fn query_all_interfaces(handle: HANDLE) -> Result<CurrentConnection, Box<dyn Error>> {
+    unsafe {
+        let interfaces = enum_interfaces(handle)?;
+        if interfaces.is_empty() {
+            return Err("未检测到无线网卡".into());
+        }
+
+        // 优先返回已连接的网卡，其次返回可确认"未连接"的网卡，最后返回无法确认的网卡
+        let mut unknown: Option<CurrentConnection> = None;
+        let mut disconnected: Option<CurrentConnection> = None;
+        for info in &interfaces {
+            // 查询失败（如定位/管理员权限受限、适配器被禁用）时标记为 Unknown
+            let (state, ssid, profile) = match query_connection(handle, &info.InterfaceGuid)? {
+                Some(t) => t,
+                None => (ConnectionState::Unknown, String::new(), String::new()),
+            };
+            let status = CurrentConnection {
+                interface_description: wide_to_string(&info.strInterfaceDescription),
+                state,
+                ssid,
+                profile,
+            };
+            match status.state {
+                ConnectionState::Connected => return Ok(status),
+                ConnectionState::Disconnected => {
+                    if disconnected.is_none() {
+                        disconnected = Some(status);
+                    }
+                }
+                ConnectionState::Unknown => {
+                    if unknown.is_none() {
+                        unknown = Some(status);
+                    }
+                }
+            }
+        }
+        disconnected
+            .or(unknown)
+            .ok_or_else(|| "无法获取无线网卡连接状态".into())
+    }
+}
+
+/// 查询指定接口的当前连接状态，返回（连接状态，SSID，配置名）。
+/// WlanQueryInterface 失败（如权限受限、适配器被禁用）时返回 None。
+unsafe fn query_connection(
+    handle: HANDLE,
+    guid: &GUID,
+) -> Result<Option<(ConnectionState, String, String)>, Box<dyn Error>> {
+    unsafe {
+        let mut data_size = 0u32;
+        let mut data: *mut core::ffi::c_void = null_mut();
+        let mut value_type = WLAN_OPCODE_VALUE_TYPE::default();
+        let code = WlanQueryInterface(
+            handle,
+            guid,
+            wlan_intf_opcode_current_connection,
+            None,
+            &mut data_size,
+            &mut data,
+            Some(&mut value_type),
+        );
+        if code != ERROR_SUCCESS.0 {
+            return Ok(None);
+        }
+
+        let attrs: WLAN_CONNECTION_ATTRIBUTES = std::ptr::read(data.cast());
+        WlanFreeMemory(data);
+
+        let connected = attrs.isState == wlan_interface_state_connected;
+        let state = if connected {
+            ConnectionState::Connected
+        } else {
+            ConnectionState::Disconnected
+        };
+        let ssid = ssid_to_string(&attrs.wlanAssociationAttributes.dot11Ssid);
+        let profile = wide_to_string(&attrs.strProfileName);
+        Ok(Some((state, ssid, profile)))
     }
 }
 

@@ -3,10 +3,12 @@
 //! 子命令 CLI：
 //!   bluewave scan               扫描附近 WiFi 热点（默认）
 //!   bluewave connect <ssid>     连接指定热点（需系统已保存配置）
+//!   bluewave disconnect         断开当前 WiFi 连接
+//!   bluewave status             查看当前连接状态
 
 mod wifi;
 
-use wifi::ScanOutcome;
+use wifi::{ConnectionState, ScanOutcome};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -15,6 +17,8 @@ fn main() {
         // 无参数时等价于 scan
         None | Some("scan") => cmd_scan(),
         Some("connect") => cmd_connect(args.get(1).map(String::as_str)),
+        Some("disconnect") => cmd_disconnect(),
+        Some("status") => cmd_status(),
         Some(other) => {
             eprintln!("未知子命令：{other}\n");
             print_usage();
@@ -31,6 +35,8 @@ fn print_usage() {
     println!("用法：bluewave <子命令>");
     println!("  scan                 扫描附近 WiFi 热点（默认）");
     println!("  connect <ssid>       连接指定热点（需系统已保存配置）");
+    println!("  disconnect           断开当前 WiFi 连接");
+    println!("  status               查看当前连接状态");
 }
 
 /// connect 子命令
@@ -49,6 +55,47 @@ fn cmd_connect(ssid: Option<&str>) -> i32 {
         Err(e) => {
             eprintln!("连接失败：{e}");
             1
+        }
+    }
+}
+
+/// disconnect 子命令
+fn cmd_disconnect() -> i32 {
+    match wifi::disconnect() {
+        Ok(()) => {
+            println!("已断开 WiFi 连接。");
+            0
+        }
+        Err(e) => {
+            eprintln!("断开失败：{e}");
+            1
+        }
+    }
+}
+
+/// status 子命令
+fn cmd_status() -> i32 {
+    match wifi::current_connection() {
+        Err(e) => {
+            eprintln!("状态查询失败：{e}");
+            1
+        }
+        Ok(status) => {
+            match status.state {
+                ConnectionState::Connected => {
+                    println!("已连接：{}", status.ssid);
+                    println!("  网卡：{}", status.interface_description);
+                    println!("  配置：{}", status.profile);
+                }
+                ConnectionState::Disconnected => {
+                    println!("未连接任何 WiFi 网络（网卡：{}）。", status.interface_description);
+                }
+                ConnectionState::Unknown => {
+                    println!("无法确认连接状态（网卡：{}）。", status.interface_description);
+                    println!("可能原因：定位权限或管理员权限受限，参考 `netsh wlan show interfaces`。");
+                }
+            }
+            0
         }
     }
 }
