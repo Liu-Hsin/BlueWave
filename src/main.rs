@@ -5,6 +5,7 @@
 //!   bluewave connect <ssid>     连接指定热点（需系统已保存配置）
 //!   bluewave disconnect         断开当前 WiFi 连接
 //!   bluewave status             查看当前连接状态
+//!   bluewave wifi on|off        开/关 WiFi 无线电（待 radio 模块集成）
 
 mod wifi;
 
@@ -19,6 +20,7 @@ fn main() {
         Some("connect") => cmd_connect(args.get(1).map(String::as_str)),
         Some("disconnect") => cmd_disconnect(),
         Some("status") => cmd_status(),
+        Some("wifi") => cmd_wifi(args.get(1).map(String::as_str)),
         Some(other) => {
             eprintln!("未知子命令：{other}\n");
             print_usage();
@@ -37,6 +39,39 @@ fn print_usage() {
     println!("  connect <ssid>       连接指定热点（需系统已保存配置）");
     println!("  disconnect           断开当前 WiFi 连接");
     println!("  status               查看当前连接状态");
+    println!("  wifi on|off          开/关 WiFi 无线电");
+}
+
+/// scan 子命令：与里程碑 1 的行为一致
+fn cmd_scan() -> i32 {
+    println!("BlueWave（蓝波） - Windows 无线速控托盘");
+    println!("=== 扫描附近 WiFi 热点 ===\n");
+
+    match wifi::list_networks() {
+        Err(e) => {
+            eprintln!("扫描失败：{e}");
+            1
+        }
+        Ok(ScanOutcome {
+            interface_count: 0, ..
+        }) => {
+            println!("未检测到无线网卡（本机可能没有 WLAN 适配器）。");
+            0
+        }
+        Ok(ScanOutcome { networks, .. }) if networks.is_empty() => {
+            println!("检测到无线网卡，但未获取到可见热点。可能原因：");
+            println!("  1. Windows 对 WiFi 扫描有定位隐私管控 —— 请到");
+            println!("     设置 → 隐私和安全性 → 位置，开启定位服务后再试；");
+            println!("  2. WLAN 无线电已关闭 —— 请检查飞行模式 / WiFi 开关。");
+            0
+        }
+        Ok(ScanOutcome { networks, .. }) => {
+            for (i, net) in networks.iter().enumerate() {
+                println!("{:>2}. {net}", i + 1);
+            }
+            0
+        }
+    }
 }
 
 /// connect 子命令
@@ -100,34 +135,16 @@ fn cmd_status() -> i32 {
     }
 }
 
-/// scan 子命令：与里程碑 1 的行为一致
-fn cmd_scan() -> i32 {
-    println!("BlueWave（蓝波） - Windows 无线速控托盘");
-    println!("=== 扫描附近 WiFi 热点 ===\n");
-
-    match wifi::list_networks() {
-        Err(e) => {
-            eprintln!("扫描失败：{e}");
-            1
-        }
-        Ok(ScanOutcome {
-            interface_count: 0, ..
-        }) => {
-            println!("未检测到无线网卡（本机可能没有 WLAN 适配器）。");
+/// wifi 子命令（on|off 占位，待 radio 模块集成）
+fn cmd_wifi(action: Option<&str>) -> i32 {
+    match action {
+        Some("on") | Some("off") => {
+            println!("“wifi {}”：待 radio 模块集成，敬请期待。", action.unwrap());
             0
         }
-        Ok(ScanOutcome { networks, .. }) if networks.is_empty() => {
-            println!("检测到无线网卡，但未获取到可见热点。可能原因：");
-            println!("  1. Windows 对 WiFi 扫描有定位隐私管控 —— 请到");
-            println!("     设置 → 隐私和安全性 → 位置，开启定位服务后再试；");
-            println!("  2. WLAN 无线电已关闭 —— 请检查飞行模式 / WiFi 开关。");
-            0
-        }
-        Ok(ScanOutcome { networks, .. }) => {
-            for (i, net) in networks.iter().enumerate() {
-                println!("{:>2}. {net}", i + 1);
-            }
-            0
+        _ => {
+            eprintln!("用法：bluewave wifi on|off");
+            2
         }
     }
 }

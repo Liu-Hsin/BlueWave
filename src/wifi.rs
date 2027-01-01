@@ -39,7 +39,7 @@ struct WLAN_CONNECTION_PARAMETERS {
     dwFlags: u32,
 }
 
-#[link(name = "wlanapi", kind = "raw-dylib")]
+#[link(name = "wlanapi")]
 unsafe extern "system" {
     fn WlanConnect(
         hclienthandle: HANDLE,
@@ -165,71 +165,6 @@ unsafe fn scan_all_interfaces(handle: HANDLE) -> Result<ScanOutcome, Box<dyn Err
             networks: found,
         })
     }
-}
-
-/// 打开 WLAN 客户端句柄（版本 2 = Vista 及以上的 API）
-fn open_handle() -> Result<HANDLE, Box<dyn Error>> {
-    unsafe {
-        let mut negotiated_version = 0u32;
-        let mut handle = HANDLE::default();
-        if WlanOpenHandle(2, None, &mut negotiated_version, &mut handle) != ERROR_SUCCESS.0 {
-            return Err("打开 WLAN 句柄失败".into());
-        }
-        Ok(handle)
-    }
-}
-
-/// 枚举本机所有无线网卡
-unsafe fn enum_interfaces(handle: HANDLE) -> Result<Vec<WLAN_INTERFACE_INFO>, Box<dyn Error>> {
-    unsafe {
-        let mut if_list: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
-        if WlanEnumInterfaces(handle, None, &mut if_list) != ERROR_SUCCESS.0 {
-            return Err("枚举无线网卡失败".into());
-        }
-
-        let count = (*if_list).dwNumberOfItems as usize;
-        let ptr = (*if_list).InterfaceInfo.as_ptr();
-        let interfaces: Vec<WLAN_INTERFACE_INFO> = (0..count)
-            .map(|i| std::ptr::read(ptr.add(i)))
-            .collect();
-
-        WlanFreeMemory(if_list.cast());
-        Ok(interfaces)
-    }
-}
-
-/// 读取指定网卡上已保存的 WiFi 配置名列表（WlanGetProfileList）
-unsafe fn get_profile_names(handle: HANDLE, guid: &GUID) -> Vec<String> {
-    unsafe {
-        let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
-        if WlanGetProfileList(handle, guid, None, &mut list) != ERROR_SUCCESS.0 {
-            return Vec::new();
-        }
-
-        let count = (*list).dwNumberOfItems as usize;
-        let ptr = (*list).ProfileInfo.as_ptr();
-        let names: Vec<String> = (0..count)
-            .map(|i| wide_to_string(&(*ptr.add(i)).strProfileName))
-            .collect();
-
-        WlanFreeMemory(list.cast());
-        names
-    }
-}
-
-/// UTF-16 字符串（NUL 结尾）→ Rust String
-fn wide_to_string(wide: &[u16]) -> String {
-    let len = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
-    String::from_utf16_lossy(&wide[..len])
-}
-
-/// DOT11_SSID 的字节数组 → UTF-8 字符串（长度由 uSSIDLength 决定）
-fn ssid_to_string(ssid: &DOT11_SSID) -> String {
-    let len = ssid.uSSIDLength as usize;
-    if len == 0 || len > ssid.ucSSID.len() {
-        return String::new();
-    }
-    String::from_utf8_lossy(&ssid.ucSSID[..len]).into_owned()
 }
 
 /// 连接指定热点（MVP：只支持系统已保存配置的热点，连接走 wlan_connection_mode_profile 模式）
@@ -410,6 +345,62 @@ unsafe fn query_connection(
     }
 }
 
+/// 打开 WLAN 客户端句柄（版本 2 = Vista 及以上的 API）
+fn open_handle() -> Result<HANDLE, Box<dyn Error>> {
+    unsafe {
+        let mut negotiated_version = 0u32;
+        let mut handle = HANDLE::default();
+        if WlanOpenHandle(2, None, &mut negotiated_version, &mut handle) != ERROR_SUCCESS.0 {
+            return Err("打开 WLAN 句柄失败".into());
+        }
+        Ok(handle)
+    }
+}
+
+/// 枚举本机所有无线网卡
+unsafe fn enum_interfaces(handle: HANDLE) -> Result<Vec<WLAN_INTERFACE_INFO>, Box<dyn Error>> {
+    unsafe {
+        let mut if_list: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
+        if WlanEnumInterfaces(handle, None, &mut if_list) != ERROR_SUCCESS.0 {
+            return Err("枚举无线网卡失败".into());
+        }
+
+        let count = (*if_list).dwNumberOfItems as usize;
+        let ptr = (*if_list).InterfaceInfo.as_ptr();
+        let interfaces: Vec<WLAN_INTERFACE_INFO> = (0..count)
+            .map(|i| std::ptr::read(ptr.add(i)))
+            .collect();
+
+        WlanFreeMemory(if_list.cast());
+        Ok(interfaces)
+    }
+}
+
+/// 读取指定网卡上已保存的 WiFi 配置名列表（WlanGetProfileList）
+unsafe fn get_profile_names(handle: HANDLE, guid: &GUID) -> Vec<String> {
+    unsafe {
+        let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
+        if WlanGetProfileList(handle, guid, None, &mut list) != ERROR_SUCCESS.0 {
+            return Vec::new();
+        }
+
+        let count = (*list).dwNumberOfItems as usize;
+        let ptr = (*list).ProfileInfo.as_ptr();
+        let names: Vec<String> = (0..count)
+            .map(|i| wide_to_string(&(*ptr.add(i)).strProfileName))
+            .collect();
+
+        WlanFreeMemory(list.cast());
+        names
+    }
+}
+
+/// UTF-16 字符串（NUL 结尾）→ Rust String
+fn wide_to_string(wide: &[u16]) -> String {
+    let len = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..len])
+}
+
 /// SSID 字符串 → DOT11_SSID（调用方需保证不超过 32 字节）
 fn string_to_ssid(ssid: &str) -> DOT11_SSID {
     let bytes = ssid.as_bytes();
@@ -417,6 +408,15 @@ fn string_to_ssid(ssid: &str) -> DOT11_SSID {
     s.uSSIDLength = bytes.len() as u32;
     s.ucSSID[..bytes.len()].copy_from_slice(bytes);
     s
+}
+
+/// DOT11_SSID 的字节数组 → UTF-8 字符串（长度由 uSSIDLength 决定）
+fn ssid_to_string(ssid: &DOT11_SSID) -> String {
+    let len = ssid.uSSIDLength as usize;
+    if len == 0 || len > ssid.ucSSID.len() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&ssid.ucSSID[..len]).into_owned()
 }
 
 #[cfg(test)]
