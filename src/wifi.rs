@@ -6,63 +6,85 @@
 //!   - 开关 WiFi 无线电（Windows.Devices.Radios）
 
 use std::error::Error;
+use std::fmt;
+use std::ptr::null_mut;
+
+use windows::core::GUID;
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
     DOT11_SSID, WLAN_AVAILABLE_NETWORK_LIST, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
-    WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList,
-    WlanOpenHandle,
+    WLAN_PROFILE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory,
+    WlanGetAvailableNetworkList, WlanGetProfileList, WlanOpenHandle,
 };
 
 /// 扫描结果：区分"没有网卡"和"有网卡但看不到热点"（BUG-01 修复）
 pub struct ScanOutcome {
     /// 本机检测到的无线网卡数量
     pub interface_count: usize,
-    /// 可见热点摘要，一行一条
-    pub networks: Vec<String>,
+    /// 结构化的热点列表
+    pub networks: Vec<WifiNetwork>,
+}
+
+/// 单个可见热点的结构化信息
+pub struct WifiNetwork {
+    /// 网络名称（UTF-8 解码后的 SSID）
+    pub ssid: String,
+    /// 信号质量百分比（0 ~ 100）
+    pub signal_quality: u8,
+    /// 是否启用加密
+    pub security_enabled: bool,
+    /// 系统中是否已保存该网络的连接配置（SSID 与配置名匹配）
+    pub has_profile: bool,
+    /// 当前是否可连接
+    pub connectable: bool,
+}
+
+impl fmt::Display for WifiNetwork {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let security = if self.security_enabled {
+            "加密"
+        } else {
+            "开放"
+        };
+        write!(f, "{:<32} 信号 {:>3}%  [{security}]", self.ssid, self.signal_quality)?;
+        if self.has_profile {
+            write!(f, "  ★已保存")?;
+        }
+        if !self.connectable {
+            write!(f, "  ✗不可连接")?;
+        }
+        Ok(())
+    }
 }
 
 /// 扫描所有无线网卡可见的热点
 pub fn list_networks() -> Result<ScanOutcome, Box<dyn Error>> {
-    unsafe {
-        // 1. 打开 WLAN 客户端句柄（版本 2 = Vista 及以上的 API）
-        let mut negotiated_version = 0u32;
-        let mut handle = HANDLE::default();
-        if WlanOpenHandle(2, None, &mut negotiated_version, &mut handle) != ERROR_SUCCESS.0 {
-            return Err("打开 WLAN 句柄失败".into());
-        }
+    let handle = open_handle()?;
 
-        let result = scan_all_interfaces(handle);
+    let result = unsafe { scan_all_interfaces(handle) };
 
-        // 6. 关闭句柄，释放资源
-        let _ = WlanCloseHandle(handle, None);
-        result
-    }
+    unsafe { let _ = WlanCloseHandle(handle, None); }
+    result
 }
 
 unsafe fn scan_all_interfaces(handle: HANDLE) -> Result<ScanOutcome, Box<dyn Error>> {
     unsafe {
-        // 2. 枚举本机所有无线网卡
-        let mut if_list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-        if WlanEnumInterfaces(handle, None, &mut if_list) != ERROR_SUCCESS.0 {
-            return Err("枚举无线网卡失败".into());
-        }
+        let interfaces = enum_interfaces(handle)?;
+        let mut found: Vec<WifiNetwork> = Vec::new();
 
-        let interface_count = (*if_list).dwNumberOfItems as usize;
-        let interfaces = (*if_list).InterfaceInfo.as_ptr();
-        let mut found: Vec<String> = Vec::new();
-
-        for i in 0..interface_count {
-            let info: &WLAN_INTERFACE_INFO = &*interfaces.add(i);
-
-            // 3. 获取该网卡上的可用网络列表
-            let mut net_list: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
+        for info in &interfaces {
+            // 获取该网卡上的可用网络列表
+            let mut net_list: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
             if WlanGetAvailableNetworkList(handle, &info.InterfaceGuid, 0, None, &mut net_list)
                 != ERROR_SUCCESS.0
             {
                 continue;
             }
 
-            // 4. 逐条读取热点信息
+            // 该网卡上已保存的配置名列表，用于判断 has_profile
+            let profile_names = get_profile_names(handle, &info.InterfaceGuid);
+
+            // 逐条读取热点信息
             let net_count = (*net_list).dwNumberOfItems as usize;
             let networks = (*net_list).Network.as_ptr();
             for j in 0..net_count {
@@ -71,27 +93,80 @@ unsafe fn scan_all_interfaces(handle: HANDLE) -> Result<ScanOutcome, Box<dyn Err
                 if ssid.is_empty() {
                     continue; // 跳过空 SSID（隐藏网络）
                 }
-                let security = if net.bSecurityEnabled.as_bool() {
-                    "加密"
-                } else {
-                    "开放"
-                };
-                found.push(format!(
-                    "{ssid:<32} 信号 {:>3}%  [{security}]",
-                    net.wlanSignalQuality
-                ));
+                found.push(WifiNetwork {
+                    has_profile: profile_names.iter().any(|p| p == &ssid),
+                    ssid,
+                    signal_quality: net.wlanSignalQuality.min(100) as u8,
+                    security_enabled: net.bSecurityEnabled.as_bool(),
+                    connectable: net.bNetworkConnectable.as_bool(),
+                });
             }
 
-            // 5. 释放网络列表内存
+            // 释放网络列表内存
             WlanFreeMemory(net_list.cast());
         }
 
-        WlanFreeMemory(if_list.cast());
         Ok(ScanOutcome {
-            interface_count,
+            interface_count: interfaces.len(),
             networks: found,
         })
     }
+}
+
+/// 打开 WLAN 客户端句柄（版本 2 = Vista 及以上的 API）
+fn open_handle() -> Result<HANDLE, Box<dyn Error>> {
+    unsafe {
+        let mut negotiated_version = 0u32;
+        let mut handle = HANDLE::default();
+        if WlanOpenHandle(2, None, &mut negotiated_version, &mut handle) != ERROR_SUCCESS.0 {
+            return Err("打开 WLAN 句柄失败".into());
+        }
+        Ok(handle)
+    }
+}
+
+/// 枚举本机所有无线网卡
+unsafe fn enum_interfaces(handle: HANDLE) -> Result<Vec<WLAN_INTERFACE_INFO>, Box<dyn Error>> {
+    unsafe {
+        let mut if_list: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
+        if WlanEnumInterfaces(handle, None, &mut if_list) != ERROR_SUCCESS.0 {
+            return Err("枚举无线网卡失败".into());
+        }
+
+        let count = (*if_list).dwNumberOfItems as usize;
+        let ptr = (*if_list).InterfaceInfo.as_ptr();
+        let interfaces: Vec<WLAN_INTERFACE_INFO> = (0..count)
+            .map(|i| std::ptr::read(ptr.add(i)))
+            .collect();
+
+        WlanFreeMemory(if_list.cast());
+        Ok(interfaces)
+    }
+}
+
+/// 读取指定网卡上已保存的 WiFi 配置名列表（WlanGetProfileList）
+unsafe fn get_profile_names(handle: HANDLE, guid: &GUID) -> Vec<String> {
+    unsafe {
+        let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
+        if WlanGetProfileList(handle, guid, None, &mut list) != ERROR_SUCCESS.0 {
+            return Vec::new();
+        }
+
+        let count = (*list).dwNumberOfItems as usize;
+        let ptr = (*list).ProfileInfo.as_ptr();
+        let names: Vec<String> = (0..count)
+            .map(|i| wide_to_string(&(*ptr.add(i)).strProfileName))
+            .collect();
+
+        WlanFreeMemory(list.cast());
+        names
+    }
+}
+
+/// UTF-16 字符串（NUL 结尾）→ Rust String
+fn wide_to_string(wide: &[u16]) -> String {
+    let len = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..len])
 }
 
 /// DOT11_SSID 的字节数组 → UTF-8 字符串（长度由 uSSIDLength 决定）
@@ -113,6 +188,23 @@ mod tests {
         s.uSSIDLength = bytes.len() as u32;
         s.ucSSID[..bytes.len()].copy_from_slice(bytes);
         s
+    }
+
+    /// 构造一个指定内容的 WifiNetwork
+    fn make_network(
+        ssid: &str,
+        signal_quality: u8,
+        security_enabled: bool,
+        has_profile: bool,
+        connectable: bool,
+    ) -> WifiNetwork {
+        WifiNetwork {
+            ssid: ssid.to_string(),
+            signal_quality,
+            security_enabled,
+            has_profile,
+            connectable,
+        }
     }
 
     #[test]
@@ -140,5 +232,31 @@ mod tests {
         let raw = [b'A'; 32];
         let s = make_ssid(&raw);
         assert_eq!(ssid_to_string(&s), "A".repeat(32));
+    }
+
+    #[test]
+    fn test_display_basic_format() {
+        // 加密 + 已保存：信号宽度右对齐 3 位，SSID 列固定 32 字符宽
+        let net = make_network("HomeWiFi_5G", 88, true, true, true);
+        let expected =
+            "HomeWiFi_5G".to_string() + &" ".repeat(21) + " 信号  88%  [加密]  ★已保存";
+        assert_eq!(net.to_string(), expected);
+    }
+
+    #[test]
+    fn test_display_open_network() {
+        // 开放 + 未保存 + 信号满格：SSID 列固定 32 字符宽
+        let net = make_network("ABC", 100, false, false, true);
+        let expected = "ABC".to_string() + &" ".repeat(29) + " 信号 100%  [开放]";
+        assert_eq!(net.to_string(), expected);
+    }
+
+    #[test]
+    fn test_display_not_connectable() {
+        let net = make_network("X", 10, true, false, false);
+        let s = net.to_string();
+        assert!(s.contains("[加密]"));
+        assert!(s.ends_with("✗不可连接"));
+        assert!(!s.contains("★已保存"));
     }
 }
