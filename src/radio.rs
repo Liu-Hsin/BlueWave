@@ -228,7 +228,10 @@ mod tests {
 
     // ---------- 真实枚举测试（只读，不切换任何状态） ----------
 
+    // 依赖硬件：CI 虚拟机没有无线电设备，默认跳过。
+    // 本地验证：cargo test -- --ignored
     #[test]
+    #[ignore = "依赖本机无线电硬件，CI 环境无 WLAN/蓝牙设备"]
     fn test_real_enumeration() {
         let radios = list_radios().expect("枚举本机无线电失败");
         // 本机至少应有一块无线电设备（WiFi）
