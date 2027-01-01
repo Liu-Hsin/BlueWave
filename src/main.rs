@@ -2,6 +2,7 @@
 //!
 //! 子命令 CLI：
 //!   bluewave scan               扫描附近 WiFi 热点（默认）
+//!   bluewave connect <ssid>     连接指定热点（需系统已保存配置）
 
 mod wifi;
 
@@ -13,6 +14,7 @@ fn main() {
     let exit_code = match args.first().map(String::as_str) {
         // 无参数时等价于 scan
         None | Some("scan") => cmd_scan(),
+        Some("connect") => cmd_connect(args.get(1).map(String::as_str)),
         Some(other) => {
             eprintln!("未知子命令：{other}\n");
             print_usage();
@@ -28,6 +30,27 @@ fn main() {
 fn print_usage() {
     println!("用法：bluewave <子命令>");
     println!("  scan                 扫描附近 WiFi 热点（默认）");
+    println!("  connect <ssid>       连接指定热点（需系统已保存配置）");
+}
+
+/// connect 子命令
+fn cmd_connect(ssid: Option<&str>) -> i32 {
+    let Some(ssid) = ssid else {
+        eprintln!("用法：bluewave connect <ssid>");
+        return 2;
+    };
+
+    match wifi::connect(ssid) {
+        Ok(()) => {
+            println!("已向系统发起连接“{ssid}”的请求（使用已保存的配置）。");
+            println!("提示：连接是异步完成的，可用 `bluewave status` 确认结果。");
+            0
+        }
+        Err(e) => {
+            eprintln!("连接失败：{e}");
+            1
+        }
+    }
 }
 
 /// scan 子命令：与里程碑 1 的行为一致
