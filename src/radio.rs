@@ -1,8 +1,7 @@
 //! 无线电开关模块 —— 基于 WinRT Windows.Devices.Radios
 //!
-//! 本里程碑（M2）只做 WiFi 侧的实际调用；蓝牙的接口已预留，
-//! 将在 M3 启用。WinRT 异步 API 统一用 IAsyncOperation::join()
-//! 阻塞等待（不需要引入 futures crate）。
+//! M2 实现 WiFi 侧；蓝牙接口已于 M3 启用。WinRT 异步 API 统一用
+//! IAsyncOperation::join() 阻塞等待（不需要引入 futures crate）。
 //!
 //! 注意：set_wifi_state / set_bluetooth_state 只提供实现，
 //! 任何测试与验证代码都【严禁】调用它们，避免改变用户机器的
@@ -99,14 +98,13 @@ pub fn set_wifi_state(enabled: bool) -> Result<bool, Box<dyn Error>> {
     set_radio_state(RadioKind::WiFi, enabled)
 }
 
-/// 读取蓝牙无线电状态（true = 开启）—— 预留接口，M3 启用
-#[allow(dead_code)] // M3 启用
+/// 读取蓝牙无线电状态（true = 开启）—— M3 启用
 pub fn get_bluetooth_state() -> Result<bool, Box<dyn Error>> {
     get_radio_state(RadioKind::Bluetooth)
 }
 
-/// 切换蓝牙无线电（On / Off）—— 预留接口，M3 启用
-#[allow(dead_code)] // M3 启用
+/// 切换蓝牙无线电（On / Off）—— M3 启用。
+/// 仅提供实现，测试中严禁调用。
 pub fn set_bluetooth_state(enabled: bool) -> Result<bool, Box<dyn Error>> {
     set_radio_state(RadioKind::Bluetooth, enabled)
 }
