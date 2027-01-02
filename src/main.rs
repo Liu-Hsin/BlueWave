@@ -8,7 +8,9 @@
 //!   bluewave wifi on|off        开/关 WiFi 无线电
 //!   bluewave wifi state         查看 WiFi 无线电状态（只读）
 //!   bluewave radios             列出本机所有无线电（只读）
+//!   bluewave bluetooth ...      蓝牙开关 / 状态 / 已配对设备（FR-2.x）
 
+mod bluetooth;
 mod radio;
 mod wifi;
 
@@ -25,6 +27,10 @@ fn main() {
         Some("status") => cmd_status(),
         Some("wifi") => cmd_wifi(args.get(1).map(String::as_str)),
         Some("radios") => cmd_radios(),
+        Some("bluetooth") => cmd_bluetooth(
+            args.get(1).map(String::as_str),
+            args.get(2).map(String::as_str),
+        ),
         Some(other) => {
             eprintln!("未知子命令：{other}\n");
             print_usage();
@@ -46,6 +52,11 @@ fn print_usage() {
     println!("  wifi on|off          开/关 WiFi 无线电");
     println!("  wifi state           查看 WiFi 无线电状态");
     println!("  radios               列出本机所有无线电");
+    println!("  bluetooth on|off     开/关蓝牙无线电");
+    println!("  bluetooth state      查看蓝牙无线电状态");
+    println!("  bluetooth devices    列出已配对蓝牙设备与电量");
+    println!("  bluetooth connect <名称|ID>    连接已配对设备（受系统 API 限制）");
+    println!("  bluetooth disconnect <名称|ID> 断开已配对设备（受系统 API 限制）");
 }
 
 /// scan 子命令：与里程碑 1 的行为一致
@@ -218,6 +229,116 @@ fn cmd_radios() -> i32 {
                 println!("{:>2}. {r}", i + 1);
             }
             0
+        }
+    }
+}
+
+/// bluetooth 子命令：on / off / state / devices / connect / disconnect
+fn cmd_bluetooth(action: Option<&str>, target: Option<&str>) -> i32 {
+    match action {
+        Some("on") => toggle_bluetooth(true),
+        Some("off") => toggle_bluetooth(false),
+        Some("state") => show_bluetooth_state(),
+        Some("devices") => cmd_bt_devices(),
+        Some("connect") => cmd_bt_connect(target),
+        Some("disconnect") => cmd_bt_disconnect(target),
+        _ => {
+            eprintln!(
+                "用法：bluewave bluetooth on|off|state|devices|connect <名称|ID>|disconnect <名称|ID>"
+            );
+            2
+        }
+    }
+}
+
+/// 开/关蓝牙无线电，并回读实际状态确认（FR-2.1）
+fn toggle_bluetooth(enable: bool) -> i32 {
+    let action = if enable { "开启" } else { "关闭" };
+    match radio::set_bluetooth_state(enable) {
+        Err(e) => {
+            eprintln!("蓝牙{action}失败：{e}");
+            1
+        }
+        Ok(actual) => {
+            if actual == enable {
+                println!("蓝牙已{action}。");
+            } else {
+                println!(
+                    "蓝牙{action}请求已发出，但系统回读状态不符，请用 `bluewave bluetooth state` 复核。"
+                );
+            }
+            0
+        }
+    }
+}
+
+/// 查看蓝牙无线电当前状态（只读，FR-2.1）
+fn show_bluetooth_state() -> i32 {
+    match radio::get_bluetooth_state() {
+        Err(e) => {
+            eprintln!("状态查询失败：{e}");
+            1
+        }
+        Ok(true) => {
+            println!("蓝牙无线电：开启");
+            0
+        }
+        Ok(false) => {
+            println!("蓝牙无线电：关闭");
+            0
+        }
+    }
+}
+
+/// devices 子命令：列出已配对设备与电量（只读，FR-2.2 / FR-2.3）
+fn cmd_bt_devices() -> i32 {
+    match bluetooth::list_paired_devices() {
+        Err(e) => {
+            eprintln!("枚举失败：{e}");
+            1
+        }
+        Ok(devices) => {
+            println!("本机已配对蓝牙设备（共 {} 个）：", devices.len());
+            for (i, d) in devices.iter().enumerate() {
+                println!("{:>2}. {d}", i + 1);
+            }
+            0
+        }
+    }
+}
+
+/// connect 子命令（FR-2.4，受系统 API 限制时的降级提示由模块返回）
+fn cmd_bt_connect(target: Option<&str>) -> i32 {
+    let Some(target) = target else {
+        eprintln!("用法：bluewave bluetooth connect <名称|ID>");
+        return 2;
+    };
+    match bluetooth::connect_device(target) {
+        Ok(()) => {
+            println!("设备“{target}”已连接。");
+            0
+        }
+        Err(e) => {
+            eprintln!("连接失败：{e}");
+            1
+        }
+    }
+}
+
+/// disconnect 子命令（FR-2.4，受系统 API 限制时的降级提示由模块返回）
+fn cmd_bt_disconnect(target: Option<&str>) -> i32 {
+    let Some(target) = target else {
+        eprintln!("用法：bluewave bluetooth disconnect <名称|ID>");
+        return 2;
+    };
+    match bluetooth::disconnect_device(target) {
+        Ok(()) => {
+            println!("设备“{target}”已断开。");
+            0
+        }
+        Err(e) => {
+            eprintln!("断开失败：{e}");
+            1
         }
     }
 }
