@@ -19,18 +19,18 @@
 
 | 用例 | 分类 | 内容 | 前置条件 | 步骤 | 预期结果 | FR | 结果 |
 |---|---|---|---|---|---|---|---|
-| RT-M3-01 | 自动化 | `cargo build` 零错误 | 干净工作树 | `cargo build --locked` | 构建成功，零警告 | FR-2.1~2.4 | ⏳ 待回填 |
-| RT-M3-02 | 自动化 | `cargo test`（CI 跑法） | 无 | `cargo test --locked` | 纯逻辑用例全绿，`#[ignore]` 项跳过 | FR-2.x | ⏳ 待回填 |
-| RT-M3-03 | 手工 | `bluewave bluetooth state`（只读） | 本机有蓝牙硬件 | 执行 `bluewave bluetooth state` | 输出"开启/关闭"实际状态，退出码 0 | FR-2.1 | ⏳ 待回填 |
-| RT-M3-04 | 手工 | `bluewave bluetooth devices`（只读） | 已配对至少一台设备 | 执行 `bluewave bluetooth devices` | 列出名称/类型图标/连接状态/电量（不支持的显示"电量未知"），退出码 0 | FR-2.2 / FR-2.3 | ⏳ 待回填 |
-| RT-M3-05 | 手工 | `bluewave bluetooth on`（**真实切换**） | 蓝牙当前为关闭；**记录原状态，执行后必须恢复** | `on → state → 恢复原状态` | 开启成功，`state` 回读"开启"；恢复后回读原状态 | FR-2.1 | ⏳ 待回填 |
-| RT-M3-06 | 手工 | `bluewave bluetooth off`（**真实切换**） | 蓝牙当前为开启；**记录原状态，执行后必须恢复** | `off → state → 恢复原状态` | 关闭成功，`state` 回读"关闭"；恢复后回读原状态 | FR-2.1 | ⏳ 待回填 |
-| RT-M3-07 | 手工 | on/off 翻转回读一致性 | 蓝牙可用；**结束后恢复原状态** | `state → on → state → off → state` | 每步回读与操作一致，最终恢复原状态 | FR-2.1 | ⏳ 待回填 |
-| RT-M3-08 | 手工 | `bluetooth connect <已配对设备>` | 目标设备已配对且在附近 | 执行 `bluetooth connect <设备名或ID>` | 提示连接成功（或 MVP 引导方案提示），退出码 0 | FR-2.4 | ⏳ 待回填 |
-| RT-M3-09 | 手工 | `bluetooth disconnect <已连接设备>` | 目标设备当前已连接 | 执行 `bluetooth disconnect <设备名或ID>` | 断开成功，`devices` 中状态回读为未连接 | FR-2.4 | ⏳ 待回填 |
-| RT-M3-10 | 手工 | connect **目标不存在（负向）** | 无特殊 | `bluetooth connect <不存在的设备名或ID>` | 报"未找到匹配的已配对设备"，退出码 1，不改变任何设备状态 | FR-2.4 | ⏳ 待回填 |
-| RT-M3-11 | 自动化 | 未知子命令/缺参数 | 无 | 执行 `bluewave bluetooth`（缺子命令）与 `bluewave bluetooth xxx` | 输出用法提示，退出码 2 | FR-2.1~2.4 | ⏳ 待回填 |
-| RT-M3-12 | 手工 | 电量展示（依赖设备上报） | 电量上报设备已连接（耳机/鼠标等） | 连接后执行 `bluetooth devices` | 该设备行显示实际电量百分比 | FR-2.3 | ⏳ 待回填 |
+| RT-M3-01 | 自动化 | `cargo build` 零错误 | 干净工作树 | `cargo build --locked` | 构建成功，零警告 | FR-2.1~2.4 | ✅ 通过（2027-01-02，0 error / 0 warning） |
+| RT-M3-02 | 自动化 | `cargo test`（CI 跑法） | 无 | `cargo test --locked` | 纯逻辑用例全绿，`#[ignore]` 项跳过 | FR-2.x | ✅ 通过（22 passed / 0 failed / 2 ignored） |
+| RT-M3-03 | 手工 | `bluewave bluetooth state`（只读） | 本机有蓝牙硬件 | 执行 `bluewave bluetooth state` | 输出"开启/关闭"实际状态，退出码 0 | FR-2.1 | ✅ 通过（输出"关闭"，与系统实际一致，退出码 0） |
+| RT-M3-04 | 手工 | `bluewave bluetooth devices`（只读） | 已配对至少一台设备 | 执行 `bluewave bluetooth devices` | 列出名称/类型图标/连接状态/电量（不支持的显示"电量未知"），退出码 0 | FR-2.2 / FR-2.3 | ⚠️ 部分通过（退出码 0，正确输出"共 0 个"；本机当前无已配对设备，列表展示与电量待配对设备后复测） |
+| RT-M3-05 | 手工 | `bluewave bluetooth on`（**真实切换**） | 蓝牙当前为关闭；**记录原状态，执行后必须恢复** | `on → state → 恢复原状态` | 开启成功，`state` 回读"开启"；恢复后回读原状态 | FR-2.1 | ⏳ 待回填（仅手工，自动化严禁切换） |
+| RT-M3-06 | 手工 | `bluewave bluetooth off`（**真实切换**） | 蓝牙当前为开启；**记录原状态，执行后必须恢复** | `off → state → 恢复原状态` | 关闭成功，`state` 回读"关闭"；恢复后回读原状态 | FR-2.1 | ⏳ 待回填（仅手工，自动化严禁切换） |
+| RT-M3-07 | 手工 | on/off 翻转回读一致性 | 蓝牙可用；**结束后恢复原状态** | `state → on → state → off → state` | 每步回读与操作一致，最终恢复原状态 | FR-2.1 | ⏳ 待回填（仅手工，自动化严禁切换） |
+| RT-M3-08 | 手工 | `bluetooth connect <已配对设备>` | 目标设备已配对且在附近 | 执行 `bluetooth connect <设备名或ID>` | 提示连接成功（或 MVP 引导方案提示），退出码 0 | FR-2.4 | ⏳ 待回填（本机无已配对设备；实现已确认为降级方案，见 §3） |
+| RT-M3-09 | 手工 | `bluetooth disconnect <已连接设备>` | 目标设备当前已连接 | 执行 `bluetooth disconnect <设备名或ID>` | 断开成功，`devices` 中状态回读为未连接 | FR-2.4 | ⏳ 待回填（同上） |
+| RT-M3-10 | 手工 | connect **目标不存在（负向）** | 无特殊 | `bluetooth connect <不存在的设备名或ID>` | 报"未找到匹配的已配对设备"，退出码 1，不改变任何设备状态 | FR-2.4 | ✅ 通过（报"未找到已配对设备：不存在的设备"，退出码 1） |
+| RT-M3-11 | 自动化 | 未知子命令/缺参数 | 无 | 执行 `bluewave bluetooth`（缺子命令）与 `bluewave bluetooth xxx` | 输出用法提示，退出码 2 | FR-2.1~2.4 | ✅ 通过（两种情况均输出用法提示，退出码 2） |
+| RT-M3-12 | 手工 | 电量展示（依赖设备上报） | 电量上报设备已连接（耳机/鼠标等） | 连接后执行 `bluetooth devices` | 该设备行显示实际电量百分比 | FR-2.3 | ⏸ 阻塞（见 BUG-04：电量 API 缺失，当前恒显示"--"；待后续方案评估） |
 
 > ⚠️ RT-M3-05/06/07 会真实切换本机蓝牙；**仅手工执行**，执行后必须用 `bluetooth on`/`off` 恢复原状态。自动化用例与所有单测严禁调用切换接口。
 
@@ -47,10 +47,11 @@
 
 | 编号 | 描述 | 处置 |
 |---|---|---|
-| （待填） | | |
-| （待填） | | |
+| BUG-04 | windows 0.101 crate 中不存在 `BluetoothDevice::GetBatteryAsync`（全量源码核对确认），GATT 电池服务需建立连接、Win32 `DEVPKEY_Bluetooth_Battery` 需额外特性，均超出 M3 范围 | 电量字段保留 `Option<u8>` 接口，`read_battery` 暂恒返回 None（展示"电量 --"），不影响枚举功能；后续里程碑评估接入方案 |
+| BUG-05 | WinRT 无公开的"连接/断开已配对经典蓝牙设备"API（`PairAsync` 是配对、`UnpairAsync` 会删除配对关系，均不可用作连接/断开） | 按开发文档 §2.1 降级方案实现：先枚举校验目标存在，返回明确引导文案"请在系统设置中连接/断开"；符合需求文档 §8 风险预案 |
 
 ## 5. 遗留事项
 
-- RT-M3-03~RT-M3-12 待真实环境手工执行后回填"结果"列
-- 开发文档_v0.5 入库后校对 CLI 子命令命名是否与本清单一致，差异另起新版
+- RT-M3-04（配对设备展示）/ RT-M3-05~09（真实切换与连接）：待本机配对蓝牙设备后手工执行回填
+- BUG-04（电量 API 缺失）与 BUG-05（连接 API 受限降级）详见 §4；电量接入方案（GATT / DEVPKEY_Bluetooth_Battery）排入后续里程碑评估
+- 开发文档_v0.5 已入库（见 §2.1 实现补记），CLI 子命令命名与本清单一致，无需另起新版

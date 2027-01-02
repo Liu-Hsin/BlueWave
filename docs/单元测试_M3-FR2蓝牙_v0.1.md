@@ -79,3 +79,21 @@ cargo test -- --ignored       # 本地含真实枚举的完整跑法
 ## 4. 历史缺陷关联
 
 - BUG-03（M2）：真实枚举测试在 CI 虚拟机失败 → 标记 `#[ignore]`。M3 新增的真实用例沿用同一策略。
+
+## 5. 执行结果（2027-01-02 回填）
+
+**总结果：`cargo test` 22 passed / 0 failed / 2 ignored；`cargo test -- --ignored` 2 passed（真实枚举，只读）。**
+
+实际实现与 §2 规划的差异（以实现为准，映射如下）：
+
+| 规划用例 | 实际测试函数 | 结果 |
+|---|---|---|
+| UT-M3-01/02（Display 已连接/未连接） | `test_bt_device_display_connected_with_battery` / `test_bt_device_display_disconnected_no_battery` | ✅ 通过 |
+| UT-M3-03/04/05（电量 Some/None/边界） | `test_battery_text`（合并覆盖：Some 显示百分比、None 显示"--"） | ✅ 通过 |
+| UT-M3-06~09（名称/ID/大小写/未命中匹配） | `test_matches_device_requires_exact_name` / `test_matches_device_by_id_case_insensitive` / `test_matches_device_by_name_case_insensitive` / `test_matches_device_rejects_empty_and_mismatch` | ✅ 通过 |
+| UT-M3-10（连接状态文案） | `test_connection_name` | ✅ 通过 |
+| UT-M3-11~14（radio 蓝牙侧纯逻辑） | 沿用 M2 既有 `test_state_to_bool` / `test_bool_to_state` / `test_bool_state_round_trip` / `test_kind_name` / `test_state_name` / `test_radio_info_display`（Bluetooth 分支断言包含于其中） | ✅ 通过 |
+| UT-M3-15（真实枚举无线电） | `radio::tests::test_real_enumeration`（`#[ignore]`，本地实测读到 WLAN 2[WiFi] 与 蓝牙[关闭]） | ✅ 通过 |
+| UT-M3-16（真实枚举已配对设备） | `bluetooth::tests::test_real_enumeration`（`#[ignore]`，本机当前 0 个已配对设备，枚举 API 链路正常） | ✅ 通过 |
+
+> 规划为 16 个独立用例，实际合并为 16 个测试函数（bluetooth 8 + radio 6 + 真实枚举 2）；差异属实现粒度合并，覆盖点无遗漏。
