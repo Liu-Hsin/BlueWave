@@ -41,11 +41,7 @@ impl fmt::Display for BtDevice {
 
 /// 连接状态 → 中文展示名
 fn connection_name(connected: bool) -> &'static str {
-    if connected {
-        "已连接"
-    } else {
-        "未连接"
-    }
+    if connected { "已连接" } else { "未连接" }
 }
 
 /// 电量 → 展示文本：Some(p) = "电量 p%"，None = "电量 --"
@@ -124,10 +120,7 @@ fn find_device(id_or_name: &str) -> Result<BtDevice, Box<dyn Error>> {
     devices
         .into_iter()
         .find(|d| matches_device(d, id_or_name))
-        .map_or_else(
-            || Err(format!("未找到已配对设备：{id_or_name}").into()),
-            Ok,
-        )
+        .map_or_else(|| Err(format!("未找到已配对设备：{id_or_name}").into()), Ok)
 }
 
 /// 连接已配对蓝牙设备（FR-2.4）。
