@@ -167,3 +167,95 @@ pub fn disconnect_device(id_or_name: &str) -> Result<(), Box<dyn Error>> {
             .into(),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---------- 纯逻辑单元测试 ----------
+
+    fn sample_device(connected: bool, battery: Option<u8>) -> BtDevice {
+        BtDevice {
+            id: "BTHENUM\\DEV_123456".to_string(),
+            name: "测试耳机".to_string(),
+            connected,
+            battery,
+        }
+    }
+
+    #[test]
+    fn test_battery_text() {
+        assert_eq!(battery_text(Some(85)), "电量 85%");
+        assert_eq!(battery_text(Some(0)), "电量 0%");
+        assert_eq!(battery_text(Some(100)), "电量 100%");
+        assert_eq!(battery_text(None), "电量 --");
+    }
+
+    #[test]
+    fn test_connection_name() {
+        assert_eq!(connection_name(true), "已连接");
+        assert_eq!(connection_name(false), "未连接");
+    }
+
+    #[test]
+    fn test_bt_device_display_connected_with_battery() {
+        let text = sample_device(true, Some(85)).to_string();
+        assert!(text.contains("测试耳机"), "应包含设备名：{text}");
+        assert!(text.contains("[蓝牙]"), "应包含类型名：{text}");
+        assert!(text.contains("已连接"), "应包含连接状态：{text}");
+        assert!(text.contains("电量 85%"), "应包含电量：{text}");
+    }
+
+    #[test]
+    fn test_bt_device_display_disconnected_no_battery() {
+        let text = sample_device(false, None).to_string();
+        assert!(text.contains("未连接"));
+        assert!(text.contains("电量 --"));
+    }
+
+    #[test]
+    fn test_matches_device_by_name_case_insensitive() {
+        let device = sample_device(false, None);
+        assert!(matches_device(&device, "测试耳机"));
+        assert!(matches_device(&device, "测试耳机"));
+    }
+
+    #[test]
+    fn test_matches_device_by_id_case_insensitive() {
+        let device = sample_device(false, None);
+        assert!(matches_device(&device, "BTHENUM\\DEV_123456"));
+        assert!(matches_device(&device, "bthenum\\dev_123456"));
+    }
+
+    #[test]
+    fn test_matches_device_rejects_empty_and_mismatch() {
+        let device = sample_device(false, None);
+        // 空串恒不匹配，避免误匹配任意设备
+        assert!(!matches_device(&device, ""));
+        assert!(!matches_device(&device, "不存在的设备"));
+    }
+
+    #[test]
+    fn test_matches_device_requires_exact_name() {
+        // 名称匹配要求精确相等（忽略大小写），不做子串模糊匹配
+        let device = sample_device(false, None);
+        assert!(!matches_device(&device, "测试"));
+        assert!(!matches_device(&device, "测试耳机 "));
+    }
+
+    // ---------- 真实枚举测试（只读，不改变任何状态） ----------
+
+    // 依赖硬件：CI 虚拟机没有蓝牙适配器/已配对设备，默认跳过。
+    // 本地验证：cargo test -- --ignored
+    // 注意：仅枚举已配对设备并读取名称/状态/电量，【严禁】在此处
+    // 调用 radio.rs 的 set_bluetooth_state 或任何配对/断开操作。
+    #[test]
+    #[ignore = "依赖本机蓝牙硬件，CI 环境无蓝牙设备"]
+    fn test_real_enumeration() {
+        let devices = list_paired_devices().expect("枚举本机已配对蓝牙设备失败");
+        println!("本机已配对蓝牙设备（共 {} 个）：", devices.len());
+        for device in &devices {
+            println!("  - {device}");
+        }
+    }
+}
